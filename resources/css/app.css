@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+[x-cloak] {
+    display: none !important;
+}
+
+/* Shared by the admin catalog screens (categories, subcategories, products). */
+@layer components {
+    .admin-input {
+        @apply block w-full rounded-lg border-line bg-white text-sm text-ink shadow-sm placeholder:text-ink/35 focus:border-volt focus:ring-volt disabled:bg-mist disabled:text-ink/40;
+    }
+
+    .admin-check {
+        @apply rounded border-ink/25 text-volt focus:ring-volt;
+    }
+
+    .admin-btn {
+        @apply inline-flex items-center justify-center gap-2 rounded-lg bg-volt px-4 py-2 text-sm font-medium text-white transition hover:bg-volt/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-volt focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60;
+    }
+
+    .admin-btn-quiet {
+        @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-mist focus:outline-none focus-visible:ring-2 focus-visible:ring-volt disabled:opacity-60;
+    }
+
+    .admin-link {
+        @apply rounded text-sm font-medium text-volt hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-volt;
+    }
+
+    .admin-link-danger {
+        @apply rounded text-sm font-medium text-coral hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-coral;
+    }
+}
