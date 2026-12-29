@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -48,12 +49,13 @@ class Category extends Model
     }
 
     /**
-     * Every product in this category, including those in its subcategories.
+     * Every product in this category, including those in its subcategories:
+     * a product in a subcategory is always linked to the parent as well.
      *
-     * @return HasMany<Product, $this>
+     * @return BelongsToMany<Product, $this>
      */
-    public function products(): HasMany
+    public function products(): BelongsToMany
     {
-        return $this->hasMany(Product::class);
+        return $this->belongsToMany(Product::class, 'category_product')->withTimestamps();
     }
 }

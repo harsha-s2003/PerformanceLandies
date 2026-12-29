@@ -12,7 +12,7 @@
             <input id="search" type="search" class="admin-input max-w-sm" placeholder="{{ __('Search by name') }}" wire:model.live.debounce.300ms="search">
         </div>
 
-        <div class="overflow-x-auto">
+        <div class="relative overflow-x-auto">
             <table class="w-full min-w-[44rem] text-left text-sm">
                 <thead class="border-b border-line text-ink/55">
                     <tr>
@@ -41,7 +41,7 @@
                                 </div>
                             </td>
                             <td class="px-5 py-3">
-                                <a href="{{ route('admin.subcategories.index', $category) }}" class="admin-link">{{ __(':count · Manage', ['count' => $category->subcategories_count]) }}</a>
+                                <a href="{{ route('admin.subcategories.index', ['category' => $category->id]) }}" class="admin-link">{{ __(':count · Manage', ['count' => $category->subcategories_count]) }}</a>
                             </td>
                             <td class="px-5 py-3 tabular-nums">{{ $category->products_count }}</td>
                             <td class="px-5 py-3 tabular-nums">{{ $category->sort_order }}</td>

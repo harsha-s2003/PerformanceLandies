@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * data as expected. INSIDE a model class, $this->attributes is Eloquent's raw
  * array, so use $this->options() there instead.
  */
-#[Fillable(['variant_name', 'sku', 'attributes', 'price', 'sale_price', 'status'])]
+#[Fillable(['variant_name', 'sku', 'attributes', 'regular_price', 'sale_price', 'status'])]
 class ProductVariant extends Model
 {
     /**
@@ -31,8 +31,8 @@ class ProductVariant extends Model
     {
         return [
             'attributes' => 'array',
-            'price' => 'decimal:2',
-            'sale_price' => 'decimal:2',
+            'regular_price' => 'decimal:5',
+            'sale_price' => 'decimal:5',
             'status' => 'boolean',
         ];
     }

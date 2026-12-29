@@ -5,14 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-/**
- * `category_id` is not fillable: subcategories are created through
- * $category->subcategories()->create(), which sets it.
- */
 #[Fillable([
+    'category_id',
     'name', 'slug', 'description', 'image',
     'meta_title', 'meta_description', 'meta_keywords',
     'status', 'sort_order',
@@ -53,10 +50,10 @@ class CategorySubcategory extends Model
     }
 
     /**
-     * @return HasMany<Product, $this>
+     * @return BelongsToMany<Product, $this>
      */
-    public function products(): HasMany
+    public function products(): BelongsToMany
     {
-        return $this->hasMany(Product::class, 'subcategory_id');
+        return $this->belongsToMany(Product::class, 'category_subcategory_product', 'subcategory_id')->withTimestamps();
     }
 }

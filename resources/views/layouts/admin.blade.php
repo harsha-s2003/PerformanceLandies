@@ -1,11 +1,17 @@
 @php
     $navItems = [
-        ['label' => 'Overview', 'route' => 'admin.dashboard', 'icon' => 'M3.75 13.5h6v6.75h-6zM3.75 3.75h6v6.75h-6zM14.25 3.75h6v4.5h-6zM14.25 11.25h6v9h-6z'],
-        ['label' => 'Orders', 'route' => null, 'icon' => 'M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007Z'],
-        ['label' => 'Categories', 'route' => 'admin.categories.index', 'active' => ['admin.categories.*', 'admin.subcategories.*'], 'icon' => 'M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z'],
-        ['label' => 'Products', 'route' => 'admin.products.index', 'active' => ['admin.products.*'], 'icon' => 'M20.25 7.5l-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0-3-3m3 3 3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z'],
-        ['label' => 'Customers', 'route' => null, 'icon' => 'M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z'],
-        ['label' => 'Discounts', 'route' => null, 'icon' => 'M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3ZM6 6h.008v.008H6V6Z'],
+        ['label' => 'Dashboard', 'route' => 'admin.dashboard', 'icon' => 'M3.75 13.5h6v6.75h-6zM3.75 3.75h6v6.75h-6zM14.25 3.75h6v4.5h-6zM14.25 11.25h6v9h-6z'],
+        ['label' => 'Category Management', 'route' => 'admin.categories.index', 'active' => 'admin.categories.*', 'icon' => 'M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z'],
+        ['label' => 'Subcategory Management', 'route' => 'admin.subcategories.index', 'active' => 'admin.subcategories.*', 'icon' => 'M3.75 6.75h16.5M3.75 12h16.5m-8.25 5.25h8.25'],
+        ['label' => 'Product Management', 'route' => 'admin.products.index', 'active' => 'admin.products.*', 'children' => [
+            ['label' => 'Add Product', 'route' => 'admin.products.create'],
+            ['label' => 'Product Listing', 'route' => 'admin.products.index'],
+            ['label' => 'Import Products', 'route' => 'admin.products.import', 'active' => 'admin.products.import*'],
+            ['label' => 'Export Products', 'route' => 'admin.products.export'],
+        ], 'icon' => 'M20.25 7.5l-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0-3-3m3 3 3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z'],
+        ['label' => 'Brand Management', 'route' => 'admin.brands.index', 'icon' => 'M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z'],
+        ['label' => 'Tag Management', 'route' => 'admin.tags.index', 'icon' => 'M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3ZM6 6h.008v.008H6V6Z'],
+        ['label' => 'Inventory Management', 'route' => 'admin.inventory.index', 'icon' => 'M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 0 1 0 3.75H5.625a1.875 1.875 0 0 1 0-3.75Z'],
     ];
     $user = auth()->user();
     $initials = collect(explode(' ', $user->name))->filter()->take(2)->map(fn ($p) => mb_substr($p, 0, 1))->implode('');
@@ -50,21 +56,24 @@
                         <p class="px-3 pb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-white/35">{{ __('Store') }}</p>
                         <ul class="space-y-0.5">
                             @foreach ($navItems as $item)
-                                @php $active = $item['route'] && request()->routeIs($item['active'] ?? $item['route']); @endphp
+                                @php $active = request()->routeIs($item['active'] ?? $item['route']); @endphp
                                 <li>
-                                    @if ($item['route'])
-                                        <a href="{{ route($item['route']) }}"
-                                           @if ($active) aria-current="page" @endif
-                                           class="group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-volt {{ $active ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white' }}">
-                                            <svg class="h-5 w-5 {{ $active ? 'text-volt' : 'text-white/40 group-hover:text-white/70' }}" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $item['icon'] }}" /></svg>
-                                            {{ __($item['label']) }}
-                                        </a>
-                                    @else
-                                        <span aria-disabled="true" class="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-white/35">
-                                            <svg class="h-5 w-5 text-white/25" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $item['icon'] }}" /></svg>
-                                            {{ __($item['label']) }}
-                                            <span class="ml-auto rounded bg-white/5 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-white/40">{{ __('Soon') }}</span>
-                                        </span>
+                                    <a href="{{ route($item['route']) }}"
+                                       @if ($active && ! isset($item['children'])) aria-current="page" @endif
+                                       class="group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-volt {{ $active ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white' }}">
+                                        <svg class="h-5 w-5 {{ $active ? 'text-volt' : 'text-white/40 group-hover:text-white/70' }}" fill="none" viewBox="0 0 24 24" stroke-width="1.6" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $item['icon'] }}" /></svg>
+                                        {{ __($item['label']) }}
+                                    </a>
+                                    @if ($active && isset($item['children']))
+                                        <ul class="mb-2 ml-[1.35rem] mt-1 space-y-0.5 border-l border-white/10 pl-3">
+                                            @foreach ($item['children'] as $child)
+                                                @php $current = request()->routeIs($child['active'] ?? $child['route']); @endphp
+                                                <li>
+                                                    <a href="{{ route($child['route']) }}" @if ($current) aria-current="page" @endif
+                                                       class="block rounded-lg px-3 py-1.5 text-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-volt {{ $current ? 'font-medium text-white' : 'text-white/55 hover:bg-white/5 hover:text-white' }}">{{ __($child['label']) }}</a>
+                                                </li>
+                                            @endforeach
+                                        </ul>
                                     @endif
                                 </li>
                             @endforeach

@@ -2,12 +2,17 @@
 
 namespace App\Livewire\Admin;
 
+use App\Enums\StockStatus;
 use App\Enums\UserRole;
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\CategorySubcategory;
+use App\Models\Inventory;
+use App\Models\Product;
+use App\Models\Tag;
 use App\Models\User;
-use App\Support\SampleStoreData;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -17,11 +22,6 @@ use Livewire\Component;
 #[Title('Admin Dashboard')]
 class AdminDashboard extends Component
 {
-    /** SVG viewBox size of the revenue chart. */
-    private const CHART_WIDTH = 700;
-
-    private const CHART_HEIGHT = 220;
-
     protected function greeting(): string
     {
         $hour = now()->hour;
@@ -34,138 +34,105 @@ class AdminDashboard extends Component
     }
 
     /**
-     * Last 7 days of revenue vs the 7 days before, with SVG paths and
-     * per-day "splits" (each day compared with the same weekday last week).
+     * Headline numbers, all counted live.
      *
-     * @return array<string, mixed>
-     */
-    #[Computed]
-    public function revenue(): array
-    {
-        $current = SampleStoreData::revenueThisWeek();
-        $previous = SampleStoreData::revenueLastWeek();
-
-        $total = array_sum($current);
-        $previousTotal = array_sum($previous);
-        $max = max([...$current, ...$previous]) * 1.12;
-
-        $currentPoints = $this->chartPoints($current, $max);
-        $previousPoints = $this->chartPoints($previous, $max);
-
-        $splits = [];
-        foreach ($current as $i => $value) {
-            $splits[] = [
-                'day' => Carbon::today()->subDays(count($current) - 1 - $i),
-                'value' => $value,
-                'label' => $this->compactMoney($value),
-                'change' => $this->percentChange($value, $previous[$i]),
-            ];
-        }
-
-        $last = end($currentPoints);
-
-        return [
-            'total' => $total,
-            'totalLabel' => $this->money($total),
-            'change' => $this->percentChange($total, $previousTotal),
-            'line' => $this->smoothPath($currentPoints),
-            'area' => $this->smoothPath($currentPoints)
-                .sprintf(' L %.1f %d L %.1f %d Z', $last[0], self::CHART_HEIGHT, $currentPoints[0][0], self::CHART_HEIGHT),
-            'previousLine' => $this->smoothPath($previousPoints),
-            'gridlines' => array_map(fn ($f) => round(self::CHART_HEIGHT * $f, 1), [0.25, 0.5, 0.75]),
-            'todayTop' => round($last[1] / self::CHART_HEIGHT * 100, 2),
-            'todayLeft' => round($last[0] / self::CHART_WIDTH * 100, 2),
-            'width' => self::CHART_WIDTH,
-            'height' => self::CHART_HEIGHT,
-            'splits' => $splits,
-        ];
-    }
-
-    /**
-     * Headline numbers. Customer figures are live from the database; the
-     * rest come from sample data until orders exist.
-     *
-     * @return array<int, array<string, mixed>>
+     * @return array<int, array{label: string, value: int, note: string, url: string|null}>
      */
     #[Computed]
     public function kpis(): array
     {
-        $orders = SampleStoreData::orderMetrics();
-        $revenue = $this->revenue;
-
-        $customers = User::where('role', UserRole::Customer)->count();
-        $newCustomers = User::where('role', UserRole::Customer)
-            ->where('created_at', '>=', now()->subWeek())
-            ->count();
+        $lastWeek = now()->subWeek();
+        $newProducts = Product::where('created_at', '>=', $lastWeek)->count();
+        $newCustomers = User::where('role', UserRole::Customer)->where('created_at', '>=', $lastWeek)->count();
 
         return [
             [
-                'label' => __('Orders, 7 days'),
-                'value' => number_format($orders['orders']),
-                'change' => $this->percentChange($orders['orders'], $orders['orders_last_week']),
-                'live' => false,
+                'label' => __('Products'),
+                'value' => Product::count(),
+                'note' => trans_choice('{0} No new this week|{1} :count new this week|[2,*] :count new this week', $newProducts),
+                'url' => route('admin.products.index'),
             ],
             [
-                'label' => __('Average order value'),
-                'value' => $this->money($revenue['total'] / max($orders['orders'], 1), 2),
-                'change' => $this->percentChange(
-                    $revenue['total'] / max($orders['orders'], 1),
-                    array_sum(SampleStoreData::revenueLastWeek()) / max($orders['orders_last_week'], 1),
-                ),
-                'live' => false,
+                'label' => __('Categories'),
+                'value' => Category::count(),
+                'note' => trans_choice(':count subcategory|:count subcategories', CategorySubcategory::count()),
+                'url' => route('admin.categories.index'),
+            ],
+            [
+                'label' => __('Brands'),
+                'value' => Brand::count(),
+                'note' => trans_choice(':count tag|:count tags', Tag::count()),
+                'url' => route('admin.brands.index'),
             ],
             [
                 'label' => __('Customers'),
-                'value' => number_format($customers),
+                'value' => User::where('role', UserRole::Customer)->count(),
                 'note' => trans_choice('{0} No new this week|{1} :count new this week|[2,*] :count new this week', $newCustomers),
-                'live' => true,
-            ],
-            [
-                'label' => __('Returning customers'),
-                'value' => number_format($orders['returning_rate'], 1).'%',
-                'change' => round($orders['returning_rate'] - $orders['returning_rate_last_week'], 1),
-                'changeUnit' => ' pts',
-                'live' => false,
+                'url' => null,
             ],
         ];
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * Things to fix, each linking to the list that shows them.
+     *
+     * @return array<int, array{count: int, label: string, detail: string, url: string, urgent: bool}>
      */
     #[Computed]
     public function attention(): array
     {
-        return SampleStoreData::needsAttention();
+        $stock = fn () => Inventory::whereHas('product');
+
+        return [
+            [
+                'count' => $stock()->where('stock_status', StockStatus::OutOfStock)->count(),
+                'label' => __('Out of stock'),
+                'detail' => __('Customers cannot buy these.'),
+                'url' => route('admin.inventory.index', ['stock' => 'out_of_stock']),
+                'urgent' => true,
+            ],
+            [
+                'count' => $stock()->lowStock()->count(),
+                'label' => __('Low stock'),
+                'detail' => __('At or under the low stock amount.'),
+                'url' => route('admin.inventory.index', ['stock' => 'low']),
+                'urgent' => false,
+            ],
+            [
+                'count' => Product::where('published', false)->count(),
+                'label' => __('Not published'),
+                'detail' => __('Saved, but hidden from the shop.'),
+                'url' => route('admin.products.index', ['status' => 'draft']),
+                'urgent' => false,
+            ],
+            [
+                'count' => Product::whereDoesntHave('categories')->count(),
+                'label' => __('No category'),
+                'detail' => __('Hard to find in the shop.'),
+                'url' => route('admin.products.index', ['category' => 'none']),
+                'urgent' => false,
+            ],
+        ];
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * The categories with the most products.
+     *
+     * @return Collection<int, Category>
      */
     #[Computed]
-    public function recentOrders(): array
+    public function topCategories(): Collection
     {
-        return array_map(fn (array $order) => [
-            ...$order,
-            'totalLabel' => $this->money($order['total'], 2),
-            'placed' => now()->subMinutes($order['minutes_ago'])->diffForHumans(short: true),
-        ], SampleStoreData::recentOrders());
+        return Category::withCount('products')->orderByDesc('products_count')->orderBy('name')->limit(8)->get();
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @return Collection<int, Product>
      */
     #[Computed]
-    public function topProducts(): array
+    public function recentProducts(): Collection
     {
-        $products = SampleStoreData::topProducts();
-        $best = max(array_column($products, 'units')) ?: 1;
-
-        return array_map(fn (array $p) => [
-            ...$p,
-            'revenueLabel' => $this->money($p['revenue']),
-            'share' => round($p['units'] / $best * 100),
-        ], $products);
+        return Product::with(['primaryImage', 'inventory', 'categories'])->latest('id')->limit(6)->get();
     }
 
     /**
@@ -182,64 +149,10 @@ class AdminDashboard extends Component
             ->get(['id', 'name', 'email', 'created_at']);
     }
 
-    protected function money(float $amount, int $precision = 0): string
-    {
-        return '$'.number_format($amount, $precision);
-    }
-
-    protected function compactMoney(float $amount): string
-    {
-        return $amount >= 1000
-            ? '$'.rtrim(rtrim(number_format($amount / 1000, 1), '0'), '.').'k'
-            : '$'.number_format($amount);
-    }
-
     public function render(): View
     {
         return view('livewire.admin.admin-dashboard', [
             'greeting' => $this->greeting(),
         ]);
-    }
-
-    /**
-     * One point per day, centred in its column so it lines up with the
-     * splits grid underneath the chart.
-     *
-     * @param  array<int, float>  $values
-     * @return array<int, array{0: float, 1: float}>
-     */
-    private function chartPoints(array $values, float $max): array
-    {
-        $count = count($values);
-        $step = self::CHART_WIDTH / $count;
-        $top = 12;
-        $usable = self::CHART_HEIGHT - $top - 6;
-
-        return array_map(fn ($value, $i) => [
-            round($step * ($i + 0.5), 1),
-            round($top + (1 - $value / $max) * $usable, 1),
-        ], $values, array_keys($values));
-    }
-
-    /**
-     * @param  array<int, array{0: float, 1: float}>  $points
-     */
-    private function smoothPath(array $points): string
-    {
-        $path = sprintf('M %.1f %.1f', $points[0][0], $points[0][1]);
-
-        for ($i = 1; $i < count($points); $i++) {
-            [$x0, $y0] = $points[$i - 1];
-            [$x1, $y1] = $points[$i];
-            $mid = ($x0 + $x1) / 2;
-            $path .= sprintf(' C %.1f %.1f, %.1f %.1f, %.1f %.1f', $mid, $y0, $mid, $y1, $x1, $y1);
-        }
-
-        return $path;
-    }
-
-    private function percentChange(float $current, float $previous): float
-    {
-        return $previous == 0.0 ? 0.0 : round(($current - $previous) / $previous * 100, 1);
     }
 }

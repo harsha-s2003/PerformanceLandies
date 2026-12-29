@@ -40,9 +40,9 @@ class CategoryManagementTest extends TestCase
         $this->get('/admin/categories')->assertOk()->assertSee('Racks');
         $this->get('/admin/categories/create')->assertOk()->assertSee('New category');
         $this->get("/admin/categories/{$category->id}/edit")->assertOk()->assertSee('Edit category');
-        $this->get("/admin/categories/{$category->id}/subcategories")->assertOk()->assertSee('Roof racks');
-        $this->get("/admin/categories/{$category->id}/subcategories/create")->assertOk()->assertSee('New subcategory');
-        $this->get("/admin/categories/{$category->id}/subcategories/{$sub->id}/edit")->assertOk()->assertSee('Edit subcategory');
+        $this->get('/admin/subcategories')->assertOk()->assertSee('Roof racks');
+        $this->get("/admin/subcategories/create?category={$category->id}")->assertOk()->assertSee('New subcategory');
+        $this->get("/admin/subcategories/{$sub->id}/edit")->assertOk()->assertSee('Edit subcategory');
     }
 
     public function test_customers_and_guests_are_kept_out(): void
@@ -51,7 +51,8 @@ class CategoryManagementTest extends TestCase
         $customer = User::factory()->customer()->create();
         $urls = [
             '/admin/categories', '/admin/categories/create', "/admin/categories/{$category->id}/edit",
-            "/admin/categories/{$category->id}/subcategories", '/admin/products', '/admin/products/create',
+            '/admin/subcategories', '/admin/products', '/admin/products/create',
+            '/admin/brands', '/admin/tags', '/admin/inventory',
         ];
 
         foreach ($urls as $url) {
@@ -163,44 +164,67 @@ class CategoryManagementTest extends TestCase
     {
         $category = $this->category();
         $sub = $category->subcategories()->create(['name' => 'Roof', 'slug' => 'roof']);
-        Product::create(['name' => 'P', 'slug' => 'p', 'sku' => 'P', 'regular_price' => 1, 'category_id' => $category->id, 'subcategory_id' => $sub->id]);
+        $product = Product::create(['name' => 'P', 'slug' => 'p']);
+        $product->categories()->attach($category);
+        $product->subcategories()->attach($sub);
 
         Livewire::test(CategoryIndex::class)->call('delete', $category->id)->assertSee('still has 1 product');
-        Livewire::test(SubcategoryIndex::class, ['category' => $category])->call('delete', $sub->id)->assertSee('still has 1 product');
+        Livewire::test(SubcategoryIndex::class)->call('delete', $sub->id)->assertSee('still has 1 product');
 
         $this->assertNotSoftDeleted($category);
         $this->assertNotSoftDeleted($sub);
     }
 
-    public function test_subcategories_are_created_edited_and_deleted_under_their_category(): void
+    public function test_subcategories_are_created_edited_and_deleted_with_a_parent_category(): void
     {
         $racks = $this->category('Racks');
         $camping = $this->category('Camping');
 
+        Livewire::test(SubcategoryForm::class)
+            ->set('name', 'Accessories')->call('save')->assertHasErrors(['category_id' => 'required'])
+            ->set('category_id', '999')->call('save')->assertHasErrors(['category_id' => 'exists']);
+
+        // The same name is fine under two different parents.
         foreach ([$racks, $camping] as $category) {
-            Livewire::test(SubcategoryForm::class, ['category' => $category])
+            Livewire::test(SubcategoryForm::class)
+                ->set('category_id', (string) $category->id)
                 ->set('name', 'Accessories')
                 ->assertSet('slug', 'accessories')
                 ->call('save')->assertHasNoErrors()
-                ->assertRedirect("/admin/categories/{$category->id}/subcategories");
+                ->assertRedirect("/admin/subcategories?category={$category->id}");
         }
 
         $sub = $racks->subcategories()->sole();
 
-        Livewire::test(SubcategoryForm::class, ['category' => $racks])
+        Livewire::test(SubcategoryForm::class)
+            ->set('category_id', (string) $racks->id)
             ->set('name', 'Other')->set('slug', 'accessories')
             ->call('save')->assertHasErrors(['slug' => 'unique']);
 
-        Livewire::test(SubcategoryForm::class, ['category' => $racks, 'subcategory' => $sub])
+        Livewire::test(SubcategoryForm::class, ['subcategory' => $sub])
+            ->assertSet('category_id', (string) $racks->id)
             ->set('name', 'Rack parts')->call('save')->assertHasNoErrors();
         $this->assertSame('Rack parts', $sub->refresh()->name);
 
-        // Not reachable through another category.
-        $this->get("/admin/categories/{$camping->id}/subcategories/{$sub->id}/edit")->assertNotFound();
-
-        Livewire::test(SubcategoryIndex::class, ['category' => $racks])
-            ->assertSee('Rack parts')->call('delete', $sub->id);
+        Livewire::test(SubcategoryIndex::class)
+            ->assertSee('Rack parts')->assertSee('Accessories')
+            ->set('category', (string) $racks->id)->assertSee('Rack parts')->assertDontSee('Accessories')
+            ->call('delete', $sub->id);
         $this->assertSoftDeleted($sub);
         $this->assertSame(1, $camping->subcategories()->count());
+    }
+
+    public function test_moving_a_subcategory_puts_its_products_in_the_new_parent(): void
+    {
+        [$racks, $camping] = [$this->category('Racks'), $this->category('Camping')];
+        $sub = $racks->subcategories()->create(['name' => 'Tents', 'slug' => 'tents']);
+        $product = Product::create(['name' => 'P', 'slug' => 'p']);
+        $product->categories()->attach($racks);
+        $product->subcategories()->attach($sub);
+
+        Livewire::test(SubcategoryForm::class, ['subcategory' => $sub])
+            ->set('category_id', (string) $camping->id)->call('save')->assertHasNoErrors();
+
+        $this->assertEqualsCanonicalizing([$racks->id, $camping->id], $product->categories()->pluck('category.id')->all());
     }
 }

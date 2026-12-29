@@ -1,14 +1,22 @@
 <?php
 
+use App\Http\Controllers\ProductFileController;
 use App\Http\Controllers\ProfileController;
 use App\Livewire\Admin\AdminDashboard;
 use App\Livewire\Admin\AdminProfile;
 use App\Livewire\Admin\Categories\CategoryForm;
 use App\Livewire\Admin\Categories\CategoryIndex;
+use App\Livewire\Admin\Inventory\InventoryIndex;
+use App\Livewire\Admin\Products\ProductExport;
 use App\Livewire\Admin\Products\ProductForm;
+use App\Livewire\Admin\Products\ProductImportIndex;
+use App\Livewire\Admin\Products\ProductImportShow;
 use App\Livewire\Admin\Products\ProductIndex;
+use App\Livewire\Admin\Products\ProductShow;
 use App\Livewire\Admin\Subcategories\SubcategoryForm;
 use App\Livewire\Admin\Subcategories\SubcategoryIndex;
+use App\Livewire\Admin\Terms\BrandIndex;
+use App\Livewire\Admin\Terms\TagIndex;
 use App\Livewire\User\UserDashboard;
 use App\Livewire\User\UserProfile;
 use Illuminate\Http\Request;
@@ -55,13 +63,27 @@ Route::middleware(['auth', 'admin'])
         Route::livewire('/categories/create', CategoryForm::class)->name('categories.create');
         Route::livewire('/categories/{category}/edit', CategoryForm::class)->name('categories.edit');
 
-        Route::livewire('/categories/{category}/subcategories', SubcategoryIndex::class)->name('subcategories.index');
-        Route::livewire('/categories/{category}/subcategories/create', SubcategoryForm::class)->name('subcategories.create');
-        Route::livewire('/categories/{category}/subcategories/{subcategory}/edit', SubcategoryForm::class)->name('subcategories.edit');
+        Route::livewire('/subcategories', SubcategoryIndex::class)->name('subcategories.index');
+        Route::livewire('/subcategories/create', SubcategoryForm::class)->name('subcategories.create');
+        Route::livewire('/subcategories/{subcategory}/edit', SubcategoryForm::class)->name('subcategories.edit');
 
         Route::livewire('/products', ProductIndex::class)->name('products.index');
         Route::livewire('/products/create', ProductForm::class)->name('products.create');
+
+        // Before /products/{product}, which would match them as well.
+        Route::livewire('/products/import', ProductImportIndex::class)->name('products.import');
+        Route::get('/products/import/template', [ProductFileController::class, 'template'])->name('products.import.template');
+        Route::livewire('/products/import/{import}', ProductImportShow::class)->whereNumber('import')->name('products.import.show');
+        Route::get('/products/import/{import}/report', [ProductFileController::class, 'report'])->whereNumber('import')->name('products.import.report');
+        Route::livewire('/products/export', ProductExport::class)->name('products.export');
+        Route::get('/products/export/download', [ProductFileController::class, 'export'])->name('products.export.download');
+
+        Route::livewire('/products/{product}', ProductShow::class)->name('products.show');
         Route::livewire('/products/{product}/edit', ProductForm::class)->name('products.edit');
+
+        Route::livewire('/brands', BrandIndex::class)->name('brands.index');
+        Route::livewire('/tags', TagIndex::class)->name('tags.index');
+        Route::livewire('/inventory', InventoryIndex::class)->name('inventory.index');
     });
 
 /*

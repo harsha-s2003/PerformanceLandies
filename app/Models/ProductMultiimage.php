@@ -7,9 +7,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * `image` holds a path on the public disk, e.g. "products/abc.jpg".
+ * `image_path` holds a path on the public disk, e.g. "products/abc.jpg". It is
+ * null for an imported image whose file is not here yet; `original_url` then
+ * says where it should come from.
  */
-#[Fillable(['image', 'alt_text', 'sort_order', 'is_primary'])]
+#[Fillable(['image_path', 'original_url', 'alt_text', 'sort_order', 'is_primary'])]
 class ProductMultiimage extends Model
 {
     /**
@@ -31,6 +33,14 @@ class ProductMultiimage extends Model
             'sort_order' => 'integer',
             'is_primary' => 'boolean',
         ];
+    }
+
+    /**
+     * Address of the picture, or null while its file is missing.
+     */
+    public function url(): ?string
+    {
+        return $this->image_path === null ? null : asset('storage/'.$this->image_path);
     }
 
     /**

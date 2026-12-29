@@ -3,19 +3,21 @@
 namespace App\Livewire\Admin\Products;
 
 use App\Enums\ProductType;
+use App\Enums\StockStatus;
+use App\Livewire\Admin\Products\Concerns\ManagesProductAttributes;
+use App\Livewire\Admin\Products\Concerns\ManagesProductCategories;
+use App\Livewire\Admin\Products\Concerns\ManagesProductImages;
+use App\Livewire\Admin\Products\Concerns\ManagesProductTerms;
+use App\Livewire\Admin\Products\Concerns\ManagesProductVariants;
 use App\Livewire\Concerns\AuthorizesCatalog;
-use App\Models\Category;
-use App\Models\CategorySubcategory;
+use App\Models\Inventory;
 use App\Models\Product;
-use App\Models\ProductMultiimage;
-use App\Models\ProductVariant;
 use App\Services\ProductSaver;
+use App\Support\Money;
 use App\Support\UniqueSlug;
 use Closure;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -23,34 +25,52 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
-use Livewire\WithFileUploads;
 
 /**
- * The one form for creating and editing a product, its images and variants.
- * Nothing is written until save(); removing an image or variant here only
+ * The one form for creating and editing a product with everything that
+ * belongs to it. Each section with rows of its own lives in a trait under
+ * Concerns. Nothing is written until save(); removing something here only
  * marks it.
  */
 #[Layout('layouts.admin')]
 class ProductForm extends Component
 {
-    use AuthorizesCatalog, WithFileUploads;
+    use AuthorizesCatalog,
+        ManagesProductAttributes,
+        ManagesProductCategories,
+        ManagesProductImages,
+        ManagesProductTerms,
+        ManagesProductVariants;
 
-    public const MAX_IMAGES = 12;
+    public const TAX_STATUSES = ['taxable' => 'Taxable', 'shipping' => 'Shipping only', 'none' => 'None'];
 
-    private const IMAGE_RULES = ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'];
+    public const VISIBILITIES = [
+        'visible' => 'Shop and search', 'catalog' => 'Shop only', 'search' => 'Search only', 'hidden' => 'Hidden',
+    ];
 
-    /** Optional text/number columns: an empty input is stored as NULL. */
-    private const NULLABLE = [
-        'category_id', 'subcategory_id', 'short_description', 'description',
-        'sale_price', 'cost_price', 'weight', 'length', 'width', 'height',
-        'meta_title', 'meta_description', 'meta_keywords',
+    private const MONEY_RULES = ['numeric', 'decimal:0,5', 'min:0', 'max:999999999.99999'];
+
+    private const TEXT_FIELDS = [
+        'name', 'slug', 'sku', 'gtin', 'mpn', 'short_description', 'description', 'tax_class', 'shipping_class',
+        'commodity_code', 'country_of_origin', 'customs_description', 'meta_title', 'meta_description', 'meta_keywords',
+    ];
+
+    private const PRICE_FIELDS = ['regular_price', 'sale_price', 'cost_price'];
+
+    private const DATE_FIELDS = ['sale_price_starts_at', 'sale_price_ends_at'];
+
+    private const SIZE_FIELDS = ['weight', 'length', 'width', 'height'];
+
+    /** Fields copied to the products table without conversion. */
+    private const PLAIN_FIELDS = [
+        'product_type', 'published', 'is_featured', 'is_virtual', 'status', 'catalog_visibility',
+        'tax_status', 'allow_customer_reviews',
     ];
 
     #[Locked]
     public ?Product $product = null;
 
-    // A. Basic details
+    // A. Basic information
     public string $name = '';
 
     public string $slug = '';
@@ -60,30 +80,57 @@ class ProductForm extends Component
 
     public string $sku = '';
 
+    public string $gtin = '';
+
+    public string $mpn = '';
+
     public string $product_type = 'simple';
+
+    public bool $published = true;
 
     public bool $status = true;
 
     public bool $is_featured = false;
 
-    // B. Category
-    public string $category_id = '';
+    public bool $is_virtual = false;
 
-    public string $subcategory_id = '';
+    public bool $allow_customer_reviews = true;
+
+    public string $catalog_visibility = 'visible';
 
     // C. Description
     public string $short_description = '';
 
     public string $description = '';
 
-    // D. Pricing
+    // D. Pricing and tax
     public string $regular_price = '';
 
     public string $sale_price = '';
 
+    public string $sale_price_starts_at = '';
+
+    public string $sale_price_ends_at = '';
+
     public string $cost_price = '';
 
-    // E. Specifications
+    public string $tax_status = 'taxable';
+
+    public string $tax_class = '';
+
+    // G. Inventory and shipping
+    public bool $manage_stock = false;
+
+    public string $stock_quantity = '';
+
+    public string $stock_status = 'in_stock';
+
+    public string $low_stock_threshold = '';
+
+    public bool $backorders_allowed = false;
+
+    public bool $sold_individually = false;
+
     public string $weight = '';
 
     public string $length = '';
@@ -92,45 +139,13 @@ class ProductForm extends Component
 
     public string $height = '';
 
-    // F. Images. The two inputs below hand their files over to $newImages.
+    public string $shipping_class = '';
 
-    /** @var TemporaryUploadedFile|null */
-    public $mainUpload = null;
+    public string $commodity_code = '';
 
-    /** @var array<int, TemporaryUploadedFile> */
-    public $galleryUploads = [];
+    public string $country_of_origin = '';
 
-    /** @var array<string, TemporaryUploadedFile> Files waiting to be saved, by key. */
-    #[Locked]
-    public array $newImages = [];
-
-    /** Key of the file chosen with the "main image" input, if still unsaved. */
-    #[Locked]
-    public ?string $mainKey = null;
-
-    /** @var array<int, int> Saved image ids to delete on save. */
-    #[Locked]
-    public array $removedImages = [];
-
-    /** @var array<int|string, string> Alt text, by saved image id or new image key. */
-    public array $altTexts = [];
-
-    /** Saved image id or new image key. */
-    #[Locked]
-    public string $primaryImage = '';
-
-    // G. Variants
-
-    /** @var array<string, array<string, mixed>> Rows of the variant table, by row key. */
-    public array $variants = [];
-
-    /** @var array<string, int> Row key => id, for variants that are already saved. */
-    #[Locked]
-    public array $variantIds = [];
-
-    /** @var array<int, int> Saved variant ids to delete on save. */
-    #[Locked]
-    public array $removedVariants = [];
+    public string $customs_description = '';
 
     // H. SEO
     public string $meta_title = '';
@@ -141,46 +156,53 @@ class ProductForm extends Component
 
     public function mount(?Product $product = null): void
     {
-        if (! $product?->exists) {
-            $this->product = null;
+        $this->product = $product?->exists ? $product : null;
+        $this->loadSpecs($this->product);
 
+        if (! $this->product) {
             return;
         }
 
-        $this->product = $product;
         $this->slugEdited = true;
-        $this->product_type = $product->product_type->value;
-        $this->status = $product->status;
-        $this->is_featured = $product->is_featured;
 
-        foreach (['name', 'slug', 'sku', 'regular_price', ...self::NULLABLE] as $field) {
+        foreach (self::TEXT_FIELDS as $field) {
             $this->{$field} = (string) $product->{$field};
         }
 
-        foreach ($product->images as $image) {
-            $this->altTexts[$image->id] = (string) $image->alt_text;
-
-            if ($image->is_primary) {
-                $this->primaryImage = (string) $image->id;
-            }
+        foreach (self::PRICE_FIELDS as $field) {
+            $this->{$field} = Money::input($product->{$field});
         }
 
-        foreach ($product->variants()->orderBy('id')->get() as $variant) {
-            $key = "saved{$variant->id}";
-            $this->variantIds[$key] = $variant->id;
-            $this->variants[$key] = [
-                'variant_name' => $variant->variant_name,
-                'sku' => $variant->sku,
-                'size' => (string) ($variant->options()['size'] ?? ''),
-                'color' => (string) ($variant->options()['color'] ?? ''),
-                'price' => (string) $variant->price,
-                'sale_price' => (string) $variant->sale_price,
-                'status' => $variant->status,
-            ];
+        foreach (self::DATE_FIELDS as $field) {
+            $this->{$field} = (string) $product->{$field}?->format('Y-m-d\TH:i');
         }
+
+        foreach (self::SIZE_FIELDS as $field) {
+            $this->{$field} = $product->{$field} === null ? '' : rtrim(rtrim($product->{$field}, '0'), '.');
+        }
+
+        foreach (array_diff(self::PLAIN_FIELDS, ['product_type']) as $field) {
+            $this->{$field} = $product->{$field};
+        }
+
+        $this->product_type = $product->product_type->value;
+
+        $this->loadInventory($product->inventory ?? new Inventory);
+        $this->loadCategories($product);
+        $this->loadImages($product);
+        $this->loadVariants($product);
+        $this->loadTerms($product);
     }
 
-    // ---- Basic details and category ------------------------------------
+    private function loadInventory(Inventory $inventory): void
+    {
+        $this->manage_stock = $inventory->manage_stock;
+        $this->stock_quantity = (string) $inventory->stock_quantity;
+        $this->stock_status = $inventory->stock_status->value;
+        $this->low_stock_threshold = (string) $inventory->low_stock_threshold;
+        $this->backorders_allowed = $inventory->backorders_allowed;
+        $this->sold_individually = $inventory->sold_individually;
+    }
 
     public function updatedName(): void
     {
@@ -196,232 +218,68 @@ class ProductForm extends Component
         $this->updatedName();
     }
 
-    public function updatedCategoryId(): void
+    public function isVariable(): bool
     {
-        $this->subcategory_id = '';
-        $this->resetValidation(['category_id', 'subcategory_id']);
-    }
-
-    public function updatedProductType(): void
-    {
-        $this->resetValidation('variants');
-
-        if ($this->product_type === ProductType::Variable->value) {
-            if ($this->variants === []) {
-                $this->addVariant();
-            }
-
-            return;
-        }
-
-        // Back to simple: drop rows nobody has filled in yet.
-        foreach ($this->variants as $key => $row) {
-            if (! isset($this->variantIds[$key]) && implode('', array_diff_key($row, ['status' => 1])) === '') {
-                unset($this->variants[$key]);
-            }
-        }
+        return $this->product_type === ProductType::Variable->value;
     }
 
     /**
-     * @return Collection<int, Category>
-     */
-    #[Computed]
-    public function categories(): Collection
-    {
-        return Category::orderBy('sort_order')->orderBy('name')->get(['id', 'name', 'status']);
-    }
-
-    /**
-     * Only the subcategories of the chosen category.
+     * Simple and variable, plus an imported product's own type.
      *
-     * @return Collection<int, CategorySubcategory>
+     * @return array<int, ProductType>
      */
-    #[Computed]
-    public function subcategories(): Collection
+    public function productTypes(): array
     {
-        return CategorySubcategory::where('category_id', (int) $this->category_id)
-            ->orderBy('sort_order')->orderBy('name')
-            ->get(['id', 'name', 'status']);
+        $types = [ProductType::Simple, ProductType::Variable];
+        $current = $this->product?->getOriginal('product_type');
+
+        return $current && ! in_array($current, $types, true) ? [...$types, $current] : $types;
     }
 
-    // ---- Images --------------------------------------------------------
-
     /**
-     * Saved images that are not marked for removal.
+     * Values already used on other products, offered while typing.
      *
-     * @return Collection<int, ProductMultiimage>
+     * @return array<string, array<int, string>>
      */
     #[Computed]
-    public function savedImages(): Collection
+    public function knownClasses(): array
     {
-        return $this->product
-            ? $this->product->images()->whereKeyNot($this->removedImages)->get()
-            : new Collection;
+        return array_map(
+            fn (string $column) => Product::whereNotNull($column)->distinct()->orderBy($column)->limit(50)->pluck($column)->all(),
+            ['tax_class' => 'tax_class', 'shipping_class' => 'shipping_class'],
+        );
     }
-
-    public function updatedMainUpload(): void
-    {
-        $file = $this->mainUpload;
-        $this->mainUpload = null;
-        $this->resetValidation('mainUpload');
-
-        if (! $file) {
-            return;
-        }
-
-        // Choosing another main image replaces the previous unsaved choice.
-        $replaces = $this->mainKey;
-        $key = $this->stageImage($file, 'mainUpload', $replaces ? 1 : 0);
-
-        if ($key) {
-            if ($replaces) {
-                $this->removeNewImage($replaces);
-            }
-
-            $this->mainKey = $key;
-            $this->primaryImage = $key;
-        }
-    }
-
-    public function updatedGalleryUploads(): void
-    {
-        $files = $this->galleryUploads;
-        $this->galleryUploads = [];
-        $this->resetValidation('galleryUploads');
-
-        foreach ($files as $file) {
-            $this->stageImage($file, 'galleryUploads');
-        }
-
-        $this->ensurePrimaryImage();
-    }
-
-    public function makePrimary(string $key): void
-    {
-        if (isset($this->newImages[$key]) || $this->savedImages->contains('id', (int) $key)) {
-            $this->primaryImage = $key;
-        }
-    }
-
-    public function removeNewImage(string $key): void
-    {
-        unset($this->newImages[$key], $this->altTexts[$key]);
-
-        if ($this->mainKey === $key) {
-            $this->mainKey = null;
-        }
-
-        $this->ensurePrimaryImage();
-    }
-
-    public function removeSavedImage(int $id): void
-    {
-        if ($this->savedImages->contains('id', $id)) {
-            $this->removedImages[] = $id;
-            unset($this->savedImages, $this->altTexts[$id]);
-        }
-
-        $this->ensurePrimaryImage();
-    }
-
-    /**
-     * Check one uploaded file and add it to the images waiting to be saved.
-     * A bad file is reported and skipped; the good ones are kept.
-     */
-    private function stageImage(TemporaryUploadedFile $file, string $field, int $freeing = 0): ?string
-    {
-        $name = $file->getClientOriginalName();
-
-        if ($this->savedImages->count() + count($this->newImages) - $freeing >= self::MAX_IMAGES) {
-            $this->addError($field, __(':name was not added: a product can have up to :max images.', [
-                'name' => $name, 'max' => self::MAX_IMAGES,
-            ]));
-
-            return null;
-        }
-
-        $validator = Validator::make(['file' => $file], ['file' => self::IMAGE_RULES], [], ['file' => $name]);
-
-        if ($validator->fails()) {
-            $this->addError($field, $validator->errors()->first());
-
-            return null;
-        }
-
-        $key = 'new'.Str::lower(Str::random(10));
-        $this->newImages[$key] = $file;
-        $this->altTexts[$key] = '';
-
-        return $key;
-    }
-
-    private function ensurePrimaryImage(): void
-    {
-        $keys = [...$this->savedImages->modelKeys(), ...array_keys($this->newImages)];
-
-        if (! in_array($this->primaryImage, array_map(strval(...), $keys), true)) {
-            $this->primaryImage = (string) ($keys[0] ?? '');
-        }
-    }
-
-    // ---- Variants ------------------------------------------------------
-
-    public function addVariant(): void
-    {
-        $this->variants['new'.Str::lower(Str::random(10))] = [
-            'variant_name' => '',
-            'sku' => '',
-            'size' => '',
-            'color' => '',
-            'price' => '',
-            'sale_price' => '',
-            'status' => true,
-        ];
-
-        $this->resetValidation('variants');
-    }
-
-    public function removeVariant(string $key): void
-    {
-        if (isset($this->variantIds[$key])) {
-            $this->removedVariants[] = $this->variantIds[$key];
-        }
-
-        unset($this->variants[$key], $this->variantIds[$key]);
-        $this->resetValidation('variants');
-    }
-
-    // ---- Saving --------------------------------------------------------
 
     public function save(ProductSaver $saver): void
     {
         $this->sku = trim($this->sku);
-
-        foreach ($this->variants as $key => $row) {
-            $this->variants[$key]['sku'] = trim((string) ($row['sku'] ?? ''));
-        }
+        $this->tidyVariants();
 
         if ($this->slug === '') {
             $this->slug = $this->generatedSlug();
         }
 
-        $data = $this->validate();
+        $this->validate();
         $creating = $this->product === null;
 
         try {
-            $product = $saver->save(
-                $this->product,
-                $this->productData($data),
-                $this->imageData($data),
-                $this->variantData($data),
-            );
+            $product = $saver->save($this->product, $this->productData(), [
+                'categories' => array_map(intval(...), $this->categoryIds),
+                'subcategories' => array_map(intval(...), $this->subcategoryIds),
+                'images' => $this->imageData(),
+                'attributes' => $this->specData(),
+                'inventory' => $this->inventoryData(),
+                'variants' => $this->variantData(),
+                'brands' => $this->brands,
+                'tags' => $this->tags,
+            ]);
         } catch (UniqueConstraintViolationException) {
             // Someone else took a slug or SKU after validation passed.
             // Validating again points at the exact field.
             $this->validate();
 
             throw ValidationException::withMessages([
-                'sku' => __('A slug or SKU was just used by another product. Please check and save again.'),
+                'sku' => __('A slug, SKU, brand or tag was just added by someone else. Please save again.'),
             ]);
         }
 
@@ -437,8 +295,7 @@ class ProductForm extends Component
      */
     protected function rules(): array
     {
-        $money = ['numeric', 'decimal:0,2', 'min:0', 'max:9999999999.99'];
-        $size = ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999.99'];
+        $size = ['nullable', 'numeric', 'decimal:0,4', 'min:0', 'max:99999999.9999'];
 
         return [
             'name' => ['required', 'string', 'max:255'],
@@ -447,61 +304,57 @@ class ProductForm extends Component
                 Rule::unique('products', 'slug')->ignore($this->product?->id),
             ],
             'sku' => [
-                'required', 'string', 'max:100',
+                'nullable', 'string', 'max:100',
                 Rule::unique('products', 'sku')->ignore($this->product?->id),
                 $this->notAnotherProductsVariantSku(),
             ],
-            'product_type' => ['required', Rule::enum(ProductType::class)],
+            'gtin' => ['nullable', 'string', 'max:100'],
+            'mpn' => ['nullable', 'string', 'max:100'],
+            'product_type' => ['required', Rule::in(array_column($this->productTypes(), 'value')), $this->noSavedVariantsLeft()],
+            'published' => ['boolean'],
             'status' => ['boolean'],
             'is_featured' => ['boolean'],
+            'is_virtual' => ['boolean'],
+            'allow_customer_reviews' => ['boolean'],
+            'catalog_visibility' => ['required', Rule::in(array_keys(self::VISIBILITIES))],
 
-            'category_id' => [
-                'nullable', 'required_without:subcategory_id', 'integer',
-                Rule::exists('category', 'id')->whereNull('deleted_at'),
+            'short_description' => ['nullable', 'string', 'max:10000'],
+            'description' => ['nullable', 'string', 'max:200000'],
+
+            'regular_price' => [
+                Rule::requiredIf($this->published && $this->product_type === ProductType::Simple->value),
+                'nullable', ...self::MONEY_RULES,
             ],
-            'subcategory_id' => ['nullable', 'integer', $this->subcategoryOfChosenCategory()],
+            'sale_price' => ['nullable', ...self::MONEY_RULES, $this->notAboveRegularPrice()],
+            'sale_price_starts_at' => ['nullable', 'date'],
+            'sale_price_ends_at' => ['nullable', 'date', ...($this->sale_price_starts_at !== '' ? ['after:sale_price_starts_at'] : [])],
+            'cost_price' => ['nullable', ...self::MONEY_RULES],
+            'tax_status' => ['required', Rule::in(array_keys(self::TAX_STATUSES))],
+            'tax_class' => ['nullable', 'string', 'max:100'],
 
-            'short_description' => ['nullable', 'string', 'max:2000'],
-            'description' => ['nullable', 'string', 'max:100000'],
-
-            'regular_price' => ['required', ...$money],
-            'sale_price' => ['nullable', ...$money, 'lte:regular_price'],
-            'cost_price' => ['nullable', ...$money],
-
-            'weight' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:9999999.999'],
+            'manage_stock' => ['boolean'],
+            'stock_quantity' => [Rule::requiredIf($this->manage_stock), 'nullable', 'integer', 'min:0', 'max:2000000000'],
+            'stock_status' => ['required', Rule::enum(StockStatus::class)],
+            'low_stock_threshold' => ['nullable', 'integer', 'min:0', 'max:2000000000'],
+            'backorders_allowed' => ['boolean'],
+            'sold_individually' => ['boolean'],
+            'weight' => $size,
             'length' => $size,
             'width' => $size,
             'height' => $size,
-
-            'newImages' => ['array'],
-            'newImages.*' => self::IMAGE_RULES,
-            'altTexts' => ['array'],
-            'altTexts.*' => ['nullable', 'string', 'max:255'],
-
-            'variants' => [
-                'array', 'max:100',
-                Rule::requiredIf($this->product_type === ProductType::Variable->value),
-                Rule::prohibitedIf($this->product_type === ProductType::Simple->value),
-            ],
-            'variants.*.variant_name' => ['required', 'string', 'max:255'],
-            'variants.*.sku' => [
-                'required', 'string', 'max:100', 'distinct:ignore_case',
-                // This product's own variants are compared by `distinct`, so
-                // two of them can swap SKUs in one save.
-                Rule::unique('product_variants', 'sku')->where(
-                    fn ($query) => $query->when($this->product, fn ($q) => $q->where('product_id', '!=', $this->product->id))
-                ),
-                $this->notAProductSku(),
-            ],
-            'variants.*.size' => ['nullable', 'string', 'max:100'],
-            'variants.*.color' => ['nullable', 'string', 'max:100'],
-            'variants.*.price' => ['nullable', ...$money],
-            'variants.*.sale_price' => ['nullable', ...$money, $this->notAboveVariantPrice()],
-            'variants.*.status' => ['boolean'],
+            'shipping_class' => ['nullable', 'string', 'max:100'],
+            'commodity_code' => ['nullable', 'string', 'max:100'],
+            'country_of_origin' => ['nullable', 'string', 'max:100'],
+            'customs_description' => ['nullable', 'string', 'max:2000'],
 
             'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string', 'max:1000'],
             'meta_keywords' => ['nullable', 'string', 'max:1000'],
+
+            ...$this->categoryRules(),
+            ...$this->imageRules(),
+            ...$this->specRules(),
+            ...$this->variantRules(),
         ];
     }
 
@@ -514,12 +367,14 @@ class ProductForm extends Component
             'slug.unique' => __('This slug is already used, possibly by a deleted product. Choose another one.'),
             'slug.regex' => __('Use only lowercase letters, numbers and single dashes.'),
             'sku.unique' => __('This SKU is already used, possibly by a deleted product.'),
-            'category_id.required_without' => __('Choose a category.'),
-            'sale_price.lte' => __('The sale price cannot be higher than the regular price.'),
+            'regular_price.required' => __('A published product needs a price. Add one, or turn off Published.'),
+            'sale_price_ends_at.after' => __('The sale must end after it starts.'),
+            'categoryIds.*.exists' => __('A selected category does not exist any more.'),
+            'specs.*.name.distinct' => __('This attribute is listed twice.'),
             'variants.required' => __('A variable product needs at least one variant.'),
-            'variants.prohibited' => __('A simple product cannot have variants. Remove them, or choose Variable as the product type.'),
             'variants.*.sku.unique' => __('This SKU is already used by another product\'s variant.'),
             'variants.*.sku.distinct' => __('This SKU is used twice in this form.'),
+            'variants.*.regular_price.required' => __('Enter a price here or on the product.'),
         ];
     }
 
@@ -530,73 +385,44 @@ class ProductForm extends Component
     {
         return [
             'sku' => 'SKU',
-            'category_id' => __('category'),
-            'subcategory_id' => __('subcategory'),
+            'gtin' => 'GTIN',
+            'mpn' => 'MPN',
+            'sale_price_starts_at' => __('sale start date'),
+            'sale_price_ends_at' => __('sale end date'),
+            'low_stock_threshold' => __('low stock amount'),
             'newImages.*' => __('image'),
             'altTexts.*' => __('alt text'),
+            'specs.*.name' => __('attribute name'),
+            'specs.*.values' => __('attribute values'),
+            'specs.*.values.*' => __('attribute value'),
             'variants.*.variant_name' => __('variant name'),
             'variants.*.sku' => __('variant SKU'),
             'variants.*.size' => __('size'),
             'variants.*.color' => __('color'),
-            'variants.*.price' => __('price'),
+            'variants.*.other.*.name' => __('attribute name'),
+            'variants.*.other.*.value' => __('attribute value'),
+            'variants.*.regular_price' => __('regular price'),
             'variants.*.sale_price' => __('sale price'),
             'variants.*.status' => __('status'),
         ];
     }
 
-    private function subcategoryOfChosenCategory(): Closure
+    private function noSavedVariantsLeft(): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail) {
-            $subcategory = CategorySubcategory::find($value);
-
-            if (! $subcategory) {
-                $fail(__('The selected subcategory does not exist.'));
-            } elseif ($this->category_id !== '' && $subcategory->category_id !== (int) $this->category_id) {
-                $fail(__('The selected subcategory does not belong to the selected category.'));
+            if (! $this->isVariable() && $this->variantIds !== []) {
+                $fail(__('This product still has saved variants. Choose Variable, remove them, then change the type.'));
             }
         };
     }
 
-    private function notAnotherProductsVariantSku(): Closure
+    private function notAboveRegularPrice(): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail) {
-            $taken = ProductVariant::where('sku', $value)
-                ->when($this->product, fn ($q) => $q->where('product_id', '!=', $this->product->id))
-                ->exists();
-
-            if ($taken) {
-                $fail(__('This SKU is already used by a product variant.'));
-            }
-        };
-    }
-
-    private function notAProductSku(): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail) {
-            if (mb_strtolower((string) $value) === mb_strtolower($this->sku)) {
-                $fail(__('This SKU is the same as the product SKU.'));
-
-                return;
-            }
-
-            $taken = Product::withTrashed()->where('sku', $value)
-                ->when($this->product, fn ($q) => $q->whereKeyNot($this->product->id))
-                ->exists();
-
-            if ($taken) {
-                $fail(__('This SKU is already used by another product.'));
-            }
-        };
-    }
-
-    private function notAboveVariantPrice(): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail) {
-            $price = $this->variants[explode('.', $attribute)[1]]['price'] ?? '';
-            $price = $price === '' ? $this->regular_price : $price;
-
-            if (is_numeric($value) && is_numeric($price) && (float) $value > (float) $price) {
-                $fail(__('The sale price cannot be higher than the price.'));
+            if ($this->regular_price === '') {
+                $fail(__('Enter a regular price before setting a sale price.'));
+            } elseif (is_numeric($value) && is_numeric($this->regular_price) && (float) $value > (float) $this->regular_price) {
+                $fail(__('The sale price cannot be higher than the regular price.'));
             }
         };
     }
@@ -607,66 +433,32 @@ class ProductForm extends Component
     }
 
     /**
-     * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function productData(array $data): array
+    private function productData(): array
     {
-        $values = array_diff_key($data, array_flip(['newImages', 'altTexts', 'variants']));
+        $values = $this->only(self::PLAIN_FIELDS);
 
-        foreach (self::NULLABLE as $field) {
-            $values[$field] = $this->nullIfBlank($values[$field] ?? null);
-        }
-
-        // A subcategory always implies its category.
-        if ($values['subcategory_id'] && ! $values['category_id']) {
-            $values['category_id'] = CategorySubcategory::findOrFail($values['subcategory_id'])->category_id;
+        foreach ([...self::TEXT_FIELDS, ...self::PRICE_FIELDS, ...self::DATE_FIELDS, ...self::SIZE_FIELDS] as $field) {
+            $values[$field] = $this->nullIfBlank($this->{$field});
         }
 
         return $values;
     }
 
     /**
-     * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function imageData(array $data): array
+    private function inventoryData(): array
     {
-        $altTexts = array_map($this->nullIfBlank(...), $data['altTexts'] ?? []);
-
         return [
-            'new' => array_map(
-                fn (string $key) => ['file' => $this->newImages[$key], 'alt_text' => $altTexts[$key] ?? null],
-                array_combine(array_keys($this->newImages), array_keys($this->newImages)),
-            ),
-            'alt_texts' => array_filter($altTexts, is_int(...), ARRAY_FILTER_USE_KEY),
-            'removed' => $this->removedImages,
-            'primary' => $this->primaryImage,
+            'manage_stock' => $this->manage_stock,
+            'stock_quantity' => $this->nullIfBlank($this->stock_quantity),
+            'stock_status' => $this->stock_status,
+            'low_stock_threshold' => $this->nullIfBlank($this->low_stock_threshold),
+            'backorders_allowed' => $this->backorders_allowed,
+            'sold_individually' => $this->sold_individually,
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
-    private function variantData(array $data): array
-    {
-        $rows = [];
-
-        foreach ($data['variants'] ?? [] as $key => $row) {
-            $rows[] = [
-                'id' => $this->variantIds[$key] ?? null,
-                'variant_name' => $row['variant_name'],
-                'sku' => $row['sku'],
-                'size' => $this->nullIfBlank($row['size'] ?? null),
-                'color' => $this->nullIfBlank($row['color'] ?? null),
-                'price' => $this->nullIfBlank($row['price'] ?? null),
-                'sale_price' => $this->nullIfBlank($row['sale_price'] ?? null),
-                'status' => (bool) ($row['status'] ?? true),
-            ];
-        }
-
-        return ['rows' => $rows, 'removed' => $this->removedVariants];
     }
 
     private function nullIfBlank(mixed $value): mixed
